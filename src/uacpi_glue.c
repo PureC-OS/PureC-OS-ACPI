@@ -268,6 +268,11 @@ struct uacpi_irq_handle {
     uacpi_handle ctx;
 };
 
+static void uacpi_irq_dispatch(void *ctx) {
+    struct uacpi_irq_handle *h = ctx;
+    h->handler(h->ctx);
+}
+
 uacpi_status uacpi_kernel_install_interrupt_handler(
     uacpi_u32 irq, uacpi_interrupt_handler handler, uacpi_handle ctx,
     uacpi_handle *out_irq_handle) {
@@ -284,7 +289,7 @@ uacpi_status uacpi_kernel_install_interrupt_handler(
     h->irq = irq;
     h->handler = handler;
     h->ctx = ctx;
-    idt_set_irq_handler((uint8_t)irq, (void *)handler, ctx);
+    idt_set_irq_handler((uint8_t)irq, uacpi_irq_dispatch, h);
     idt_unmask_irq((uint8_t)irq);
     *out_irq_handle = (uacpi_handle)h;
     klogf(KLOG_OK, "acpi: IRQ %u handler installed", (unsigned)irq);
