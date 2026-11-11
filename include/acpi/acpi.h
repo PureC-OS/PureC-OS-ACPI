@@ -34,6 +34,8 @@ void acpi_uacpi_dump(void);
 void acpi_uacpi_rescan_tables(void);
 void acpi_scan_blob(const uint8_t *data, uint32_t len, const char *tname);
 void acpi_ec_init(void);
+void acpi_ec_install_early(void);
+void acpi_ec_poll_events(void);
 bool acpi_ec_ready(void);
 bool acpi_ec_read(uint8_t offset, uint8_t *out);
 bool acpi_ec_write(uint8_t offset, uint8_t value);
