@@ -84,6 +84,7 @@ struct acpi_namespace_device {
 };
 typedef bool (*acpi_namespace_device_visitor)(
     const struct acpi_namespace_device *device, void *ctx);
+bool acpi_pci_root_mem64_window(uint64_t *min, uint64_t *max);
 bool acpi_for_each_namespace_device(acpi_namespace_device_visitor visitor,
                                     void *ctx);
 

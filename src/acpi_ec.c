@@ -14,8 +14,8 @@
 
 void *acpi_map_phys(unsigned long long phys);
 
-#define EC_STS_IBF (1u << 0)
-#define EC_STS_OBF (1u << 1)
+#define EC_STS_OBF (1u << 0)
+#define EC_STS_IBF (1u << 1)
 #define EC_STS_SCI_EVT (1u << 5)
 
 #define EC_CMD_READ 0x80

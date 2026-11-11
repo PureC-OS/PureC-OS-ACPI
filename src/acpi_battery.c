@@ -160,8 +160,17 @@ static bool battery_refresh_now(struct acpi_battery_live *out) {
 
     out->present = true;
     uint64_t sta = 0;
-    if (uacpi_eval_simple_integer(bat, "_STA", &sta) == UACPI_STATUS_OK &&
-        (sta & 0x10) == 0) {
+    uacpi_status sta_st = uacpi_eval_simple_integer(bat, "_STA", &sta);
+    static uint64_t logged_sta = 0xFFFFFFFFFFFFFFFFull;
+    if (sta_st == UACPI_STATUS_OK && sta != logged_sta) {
+        logged_sta = sta;
+        klogf(KLOG_INFO, "acpi: battery _STA=0x%llx", (unsigned long long)sta);
+    } else if (sta_st != UACPI_STATUS_OK && g_bat_fail_logs < 6) {
+        g_bat_fail_logs++;
+        klogf(KLOG_WARN, "acpi: battery _STA failed: %s",
+              uacpi_status_to_string(sta_st));
+    }
+    if (sta_st == UACPI_STATUS_OK && (sta & 0x10) == 0) {
         out->present = false;
         out->valid = true;
         return true;
