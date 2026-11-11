@@ -71,6 +71,7 @@ struct acpi_namespace_device {
     enum acpi_namespace_device_type type;
     char name[5];
     char hid[ACPI_NAMESPACE_ID_MAX];
+    char cid[ACPI_NAMESPACE_ID_MAX];
     char uid[ACPI_NAMESPACE_ID_MAX];
     uint64_t address;
     uint32_t status;

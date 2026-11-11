@@ -161,6 +161,19 @@ static uacpi_iteration_decision namespace_walk_cb(void *opaque,
     if (uacpi_eval_hid(node, &id) == UACPI_STATUS_OK) {
         copy_id(dev.hid, sizeof(dev.hid), id->value); uacpi_free_id_string(id);
     }
+    uacpi_pnp_id_list *cids = NULL;
+    if (uacpi_eval_cid(node, &cids) == UACPI_STATUS_OK && cids) {
+        for (uacpi_u32 i = 0; i < cids->num_ids; i++) {
+            const char *v = cids->ids[i].value;
+            if (!v) continue;
+            bool hid_class = __builtin_strcmp(v, "PNP0C50") == 0 ||
+                             __builtin_strcmp(v, "ACPI0C50") == 0;
+            if (!dev.cid[0] || hid_class)
+                copy_id(dev.cid, sizeof(dev.cid), v);
+            if (hid_class) break;
+        }
+        uacpi_free_pnp_id_list(cids);
+    }
     id = NULL;
     if (uacpi_eval_uid(node, &id) == UACPI_STATUS_OK) {
         copy_id(dev.uid, sizeof(dev.uid), id->value); uacpi_free_id_string(id);
