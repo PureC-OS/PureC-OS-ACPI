@@ -3,6 +3,7 @@
 #include "kernel/diagnostics/klog.h"
 #include "drivers/interrupts/timer.h"
 #include "kernel/sync/spinlock.h"
+#include "kernel/process/scheduler.h"
 
 #include <uacpi/namespace.h>
 #include <uacpi/opregion.h>
@@ -133,20 +134,52 @@ static bool ec_query(uint8_t *out) {
     return ok;
 }
 
+static volatile int g_ec_events_busy;
+static uint32_t g_ec_event_logs;
+
 void acpi_ec_poll_events(void) {
-    if (!g_ec_installed || !g_ec_node)
+    if (!g_ec_installed || !g_ec_node || !scheduler_is_running())
+        return;
+    if (__atomic_exchange_n(&g_ec_events_busy, 1, __ATOMIC_ACQUIRE))
         return;
     for (int i = 0; i < 16; i++) {
         uint8_t q = 0;
         if (!ec_query(&q) || q == 0)
-            return;
+            break;
         static const char hex[] = "0123456789ABCDEF";
         char name[5] = {'_', 'Q', hex[q >> 4], hex[q & 0xF], 0};
+        bool log = g_ec_event_logs < 64;
+        if (log) {
+            g_ec_event_logs++;
+            klogf(KLOG_INFO, "acpi: EC event %s run", name);
+        }
+        uint64_t start = timer_ticks();
         uacpi_status st = uacpi_eval(g_ec_node, name, NULL, NULL);
-        if (st != UACPI_STATUS_OK && st != UACPI_STATUS_NOT_FOUND)
-            klogf(KLOG_DEBUG, "acpi: EC %s failed: %s", name,
-                  uacpi_status_to_string(st));
+        uint64_t took = timer_ticks() - start;
+        if (log || took > 500)
+            klogf(KLOG_INFO, "acpi: EC event %s done %s in %llu ms", name,
+                  uacpi_status_to_string(st), (unsigned long long)took);
     }
+    __atomic_store_n(&g_ec_events_busy, 0, __ATOMIC_RELEASE);
+}
+
+static int32_t g_ec_thread = -1;
+
+static void ec_event_thread(void *arg) {
+    (void)arg;
+    klog(KLOG_INFO, "acpi: EC event thread started");
+    for (;;) {
+        scheduler_sleep(250);
+        acpi_ec_poll_events();
+    }
+}
+
+void acpi_ec_start_event_thread(void) {
+    if (g_ec_thread >= 0 || !g_ec_installed)
+        return;
+    g_ec_thread = scheduler_create_thread(ec_event_thread, NULL, "acpi-ec", 1, -1);
+    if (g_ec_thread < 0)
+        klog(KLOG_WARN, "acpi: cannot create EC event thread");
 }
 
 static char g_ecdt_path[64];
@@ -335,11 +368,8 @@ void acpi_ec_install_early(void) {
 void acpi_ec_init(void) {
     if (!acpi_uacpi_full_ready())
         return;
-    if (!g_ec_installed) {
+    if (!g_ec_installed)
         acpi_ec_install_early();
-        return;
-    }
-    acpi_ec_poll_events();
 }
 
 bool acpi_ec_ready(void) {

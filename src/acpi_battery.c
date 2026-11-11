@@ -170,8 +170,6 @@ static bool battery_refresh_now(struct acpi_battery_live *out) {
     if (!bat)
         return bat_fail("no battery node");
 
-    acpi_ec_poll_events();
-
     out->present = true;
     uint64_t sta = 0;
     uacpi_status sta_st = uacpi_eval_simple_integer(bat, "_STA", &sta);
