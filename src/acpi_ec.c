@@ -149,6 +149,8 @@ void acpi_ec_poll_events(void) {
     }
 }
 
+static char g_ecdt_path[64];
+
 static void ec_parse_ecdt(void) {
     void *ptr = acpi_find_table("ECDT");
     if (!ptr)
@@ -173,6 +175,16 @@ static void ec_parse_ecdt(void) {
         g_ec_ports_known = true;
         klogf(KLOG_INFO, "acpi: ECDT ec cmd=0x%x data=0x%x", g_ec_cmd,
               g_ec_data);
+    }
+    if (len > 65) {
+        uint32_t n = 0;
+        for (uint32_t i = 65; i < len && n + 1 < sizeof(g_ecdt_path); i++) {
+            char ch = (char)t[i];
+            if (!ch)
+                break;
+            g_ecdt_path[n++] = ch;
+        }
+        g_ecdt_path[n] = 0;
     }
 }
 
@@ -258,6 +270,14 @@ static uacpi_iteration_decision ec_find_cb(void *ctx,
                  __builtin_strcmp(hid->value, "PNP0C09") == 0;
     uacpi_free_id_string(hid);
     if (match) {
+        uacpi_u32 sta = 0x0F;
+        if (uacpi_eval_sta(node, &sta) == UACPI_STATUS_OK && !(sta & 0x01)) {
+            const char *path = uacpi_namespace_node_generate_absolute_path(node);
+            klogf(KLOG_INFO, "acpi: EC %s skipped (_STA=0x%x)", path ? path : "?", sta);
+            if (path)
+                uacpi_free_absolute_path(path);
+            return UACPI_ITERATION_DECISION_CONTINUE;
+        }
         c->node = node;
         return UACPI_ITERATION_DECISION_BREAK;
     }
@@ -269,12 +289,27 @@ void acpi_ec_install_early(void) {
         return;
     ec_parse_ecdt();
     struct ec_find_ctx ctx = {0};
-    uacpi_status st = uacpi_namespace_for_each_child(
-        uacpi_namespace_root(), ec_find_cb, NULL, UACPI_OBJECT_DEVICE_BIT,
-        UACPI_MAX_DEPTH_ANY, &ctx);
+    uacpi_status st = UACPI_STATUS_OK;
+    if (g_ecdt_path[0]) {
+        uacpi_namespace_node *node = NULL;
+        if (uacpi_namespace_node_find(NULL, g_ecdt_path, &node) == UACPI_STATUS_OK && node)
+            ctx.node = node;
+        klogf(KLOG_INFO, "acpi: ECDT EC path %s %s", g_ecdt_path,
+              ctx.node ? "found" : "not in namespace");
+    }
+    if (!ctx.node)
+        st = uacpi_namespace_for_each_child(
+            uacpi_namespace_root(), ec_find_cb, NULL, UACPI_OBJECT_DEVICE_BIT,
+            UACPI_MAX_DEPTH_ANY, &ctx);
     if (st != UACPI_STATUS_OK || !ctx.node) {
         klog(KLOG_DEBUG, "acpi: no PNP0C09 EC device, EC handler skipped");
         return;
+    }
+    {
+        const char *path = uacpi_namespace_node_generate_absolute_path(ctx.node);
+        klogf(KLOG_INFO, "acpi: EC device %s", path ? path : "?");
+        if (path)
+            uacpi_free_absolute_path(path);
     }
     ec_parse_crs(ctx.node);
     uint8_t sts = ec_inb(g_ec_cmd);

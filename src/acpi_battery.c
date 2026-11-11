@@ -54,8 +54,22 @@ static uacpi_iteration_decision bat_find_cb(void *ctx,
         if (hid->value &&
             __builtin_strcmp(hid->value, "PNP0C0A") == 0) {
             uacpi_free_id_string(hid);
-            c->hid_match = node;
-            return UACPI_ITERATION_DECISION_BREAK;
+            uacpi_u32 sta = 0x1F;
+            bool sta_ok = uacpi_eval_sta(node, &sta) == UACPI_STATUS_OK;
+            const char *path = uacpi_namespace_node_generate_absolute_path(node);
+            klogf(KLOG_INFO, "acpi: battery candidate %s _STA=%s0x%x",
+                  path ? path : "?", sta_ok ? "" : "(none) ", sta);
+            if (path)
+                uacpi_free_absolute_path(path);
+            if (!(sta & 0x01))
+                return UACPI_ITERATION_DECISION_CONTINUE;
+            if (!c->hid_match)
+                c->hid_match = node;
+            if (sta & 0x10) {
+                c->hid_match = node;
+                return UACPI_ITERATION_DECISION_BREAK;
+            }
+            return UACPI_ITERATION_DECISION_CONTINUE;
         }
         uacpi_free_id_string(hid);
     }
