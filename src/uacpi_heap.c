@@ -4,6 +4,7 @@
 
 #include "mm/pmm.h"
 #include "lib/string.h"
+#include "kernel/sync/spinlock.h"
 
 #define UHEAP_MAGIC 0x55484541u
 #define UHEAP_ALIGN 8u
@@ -17,15 +18,14 @@ struct uheap_block {
 
 static struct uheap_block *g_head = NULL;
 
+static spinlock_t uheap_lock = SPINLOCK_INIT;
+
 static inline uint64_t uheap_irq_save(void) {
-    uint64_t f;
-    __asm__ volatile("pushfq; pop %0; cli" : "=r"(f) :: "memory");
-    return f;
+    return spin_lock_irqsave(&uheap_lock);
 }
 
 static inline void uheap_irq_restore(uint64_t f) {
-    if (f & (1ULL << 9))
-        __asm__ volatile("sti" ::: "memory");
+    spin_unlock_irqrestore(&uheap_lock, f);
 }
 
 static uint64_t uheap_align_up(uint64_t v) {
