@@ -161,6 +161,19 @@ static uacpi_iteration_decision namespace_walk_cb(void *opaque,
     if (uacpi_eval_hid(node, &id) == UACPI_STATUS_OK) {
         copy_id(dev.hid, sizeof(dev.hid), id->value); uacpi_free_id_string(id);
     }
+    uacpi_pnp_id_list *cids = NULL;
+    if (uacpi_eval_cid(node, &cids) == UACPI_STATUS_OK && cids) {
+        for (uacpi_u32 i = 0; i < cids->num_ids; i++) {
+            const char *v = cids->ids[i].value;
+            if (!v) continue;
+            bool hid_class = __builtin_strcmp(v, "PNP0C50") == 0 ||
+                             __builtin_strcmp(v, "ACPI0C50") == 0;
+            if (!dev.cid[0] || hid_class)
+                copy_id(dev.cid, sizeof(dev.cid), v);
+            if (hid_class) break;
+        }
+        uacpi_free_pnp_id_list(cids);
+    }
     id = NULL;
     if (uacpi_eval_uid(node, &id) == UACPI_STATUS_OK) {
         copy_id(dev.uid, sizeof(dev.uid), id->value); uacpi_free_id_string(id);
@@ -182,4 +195,56 @@ bool acpi_for_each_namespace_device(acpi_namespace_device_visitor visitor,
         NULL, UACPI_OBJECT_DEVICE_BIT | UACPI_OBJECT_PROCESSOR_BIT |
         UACPI_OBJECT_THERMAL_ZONE_BIT, UACPI_MAX_DEPTH_ANY, &walk);
     return walk.any;
+}
+
+struct root_window_ctx { uint64_t min, max; bool found; };
+
+static uacpi_iteration_decision root_window_cb(void *opaque, uacpi_resource *res) {
+    struct root_window_ctx *c = opaque;
+    if (res->type != UACPI_RESOURCE_TYPE_ADDRESS64 ||
+        res->address64.common.type != UACPI_RANGE_MEMORY)
+        return UACPI_ITERATION_DECISION_CONTINUE;
+    uint64_t min = res->address64.minimum;
+    uint64_t max = res->address64.maximum;
+    if (res->address64.address_length && max < min)
+        max = min + res->address64.address_length - 1;
+    if (max <= 0xFFFFFFFFull || max <= min)
+        return UACPI_ITERATION_DECISION_CONTINUE;
+    if (!c->found || max - min > c->max - c->min) {
+        c->min = min;
+        c->max = max;
+        c->found = true;
+    }
+    return UACPI_ITERATION_DECISION_CONTINUE;
+}
+
+static uacpi_iteration_decision root_find_cb(void *opaque, uacpi_namespace_node *node,
+                                             uacpi_u32 depth) {
+    (void)depth;
+    struct root_window_ctx *c = opaque;
+    uacpi_id_string *id = NULL;
+    bool root = false;
+    if (uacpi_eval_hid(node, &id) == UACPI_STATUS_OK && id) {
+        root = id->value && (__builtin_strcmp(id->value, "PNP0A08") == 0 ||
+                             __builtin_strcmp(id->value, "PNP0A03") == 0);
+        uacpi_free_id_string(id);
+    }
+    if (!root)
+        return UACPI_ITERATION_DECISION_CONTINUE;
+    (void)uacpi_for_each_device_resource(node, "_CRS", root_window_cb, c);
+    return c->found ? UACPI_ITERATION_DECISION_BREAK
+                    : UACPI_ITERATION_DECISION_CONTINUE;
+}
+
+bool acpi_pci_root_mem64_window(uint64_t *min, uint64_t *max) {
+    if (!min || !max || !acpi_uacpi_full_ready())
+        return false;
+    struct root_window_ctx c = {0, 0, false};
+    (void)uacpi_namespace_for_each_child(uacpi_namespace_root(), root_find_cb, NULL,
+                                         UACPI_OBJECT_DEVICE_BIT, UACPI_MAX_DEPTH_ANY, &c);
+    if (!c.found)
+        return false;
+    *min = c.min;
+    *max = c.max;
+    return true;
 }

@@ -34,6 +34,9 @@ void acpi_uacpi_dump(void);
 void acpi_uacpi_rescan_tables(void);
 void acpi_scan_blob(const uint8_t *data, uint32_t len, const char *tname);
 void acpi_ec_init(void);
+void acpi_ec_install_early(void);
+void acpi_ec_poll_events(void);
+void acpi_ec_start_event_thread(void);
 bool acpi_ec_ready(void);
 bool acpi_ec_read(uint8_t offset, uint8_t *out);
 bool acpi_ec_write(uint8_t offset, uint8_t value);
@@ -69,6 +72,7 @@ struct acpi_namespace_device {
     enum acpi_namespace_device_type type;
     char name[5];
     char hid[ACPI_NAMESPACE_ID_MAX];
+    char cid[ACPI_NAMESPACE_ID_MAX];
     char uid[ACPI_NAMESPACE_ID_MAX];
     uint64_t address;
     uint32_t status;
@@ -81,6 +85,7 @@ struct acpi_namespace_device {
 };
 typedef bool (*acpi_namespace_device_visitor)(
     const struct acpi_namespace_device *device, void *ctx);
+bool acpi_pci_root_mem64_window(uint64_t *min, uint64_t *max);
 bool acpi_for_each_namespace_device(acpi_namespace_device_visitor visitor,
                                     void *ctx);
 

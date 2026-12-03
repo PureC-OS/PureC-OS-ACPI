@@ -565,6 +565,7 @@ int acpi_uacpi_full_init(void) {
               uacpi_status_to_string(st));
         return -3;
     }
+    acpi_ec_install_early();
     st = uacpi_namespace_initialize();
     if (st != UACPI_STATUS_OK) {
         klogf(KLOG_ERROR, "acpi: uACPI namespace_initialize failed: %s",
